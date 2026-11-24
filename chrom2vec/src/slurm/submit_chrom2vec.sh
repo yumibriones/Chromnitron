@@ -14,15 +14,16 @@
 #SBATCH --output=logs/%x_%j.out
 #SBATCH --error=logs/%x_%j.err
 
-set -euo pipefail
-
 CONFIG=$1
 : "${REPO_ROOT:?REPO_ROOT must be set (submit via scripts/submit_batch.py)}"
 
+# Set up environment
 if [ -n "${ENV_SETUP_FILE:-}" ] && [ -f "$ENV_SETUP_FILE" ]; then
     # shellcheck disable=SC1090
     source "$ENV_SETUP_FILE"
 fi
+
+set -euo pipefail
 
 echo "[$(date '+%F %T')] host=$(hostname) config=$CONFIG"
 python "$REPO_ROOT/chrom2vec/src/main.py" "$CONFIG"

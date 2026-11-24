@@ -16,17 +16,18 @@
 #SBATCH --error=logs/%x_%j.err
 #SBATCH --exclude=a100-4047,a100-4041,a100-4040,a100-4045,a100-4028,gn-0020,gpu-0001,a100-4034,a100-4018,a100-4005
 
-set -euo pipefail
-
 CONFIG=$1
 ATAC_ZARR=$2
 ATAC_LINK=$3
 : "${REPO_ROOT:?REPO_ROOT must be set (submit via scripts/submit_batch.py)}"
 
+# Set up env
 if [ -n "${ENV_SETUP_FILE:-}" ] && [ -f "$ENV_SETUP_FILE" ]; then
     # shellcheck disable=SC1090
     source "$ENV_SETUP_FILE"
 fi
+
+set -euo pipefail
 
 echo "[$(date '+%F %T')] host=$(hostname) config=$CONFIG"
 
