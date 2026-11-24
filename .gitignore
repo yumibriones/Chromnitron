@@ -1,9 +1,8 @@
 # Other
 *.tar
 wget-log*
-*yb2612*
 ._.DS_Store
-config_B.yaml
+runs/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

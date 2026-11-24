@@ -61,7 +61,7 @@ def softlink_fastq_files(param_tuple):
         os.makedirs(f"{fastq_path}/{rep}", exist_ok=True)
         for read, fastq_file in fastq_reads.items():
             os.makedirs(f"{fastq_path}/{rep}/{read}", exist_ok=True)
-            subprocess.run(["ln", "-s", f"{fastq_file}", f"{fastq_path}/{rep}/{read}/fastq.gz"]) # Soft link to fastq.gz file
+            subprocess.check_call(["ln", "-sfn", f"{fastq_file}", f"{fastq_path}/{rep}/{read}/fastq.gz"]) # Soft link to fastq.gz file
 
 @log_runtime
 def run_fastp(param_tuple):
@@ -72,7 +72,7 @@ def run_fastp(param_tuple):
     for rep, fastq_reads in fastq_files.items():
         os.makedirs(f"{fastp_path}/{rep}", exist_ok=True)
         fastp_script_path = f"{module_path}/trimming/fastp_paired_end.sh"
-        subprocess.run(["bash", fastp_script_path, use_singularity, bind_path,
+        subprocess.check_call(["bash", fastp_script_path, use_singularity, bind_path,
                         f"{fastq_path}/{rep}/R1/fastq.gz", f"{fastq_path}/{rep}/R2/fastq.gz",
                         f"{fastp_path}/{rep}/R1.fastq.gz", f"{fastp_path}/{rep}/R2.fastq.gz",
                         f"{fastp_path}/{rep}/fastp.json", f"{fastp_path}/{rep}/fastp.html"])
@@ -97,7 +97,7 @@ def run_hisat2(param_tuple):
 
         hisat2_script_path = f"{module_path}/alignment/hisat2_paired_end.sh"
         INDEX_PATH = hisat2_index_path
-        subprocess.run(["bash", hisat2_script_path, use_singularity, bind_path, INDEX_PATH,
+        subprocess.check_call(["bash", hisat2_script_path, use_singularity, bind_path, INDEX_PATH,
                         f"{fastp_path}/{rep}/R1.fastq.gz", f"{fastp_path}/{rep}/R2.fastq.gz",
                         f"{hisat2_path}/{rep}/hisat2.bam", f"{hisat2_path}/{rep}/summary.txt"])
 
@@ -109,7 +109,7 @@ def download_hisat2_index(param_tuple):
     assembly_name = config['resource_config']['assembly_name']
     hisat2_index_root= f'{resources_path}/{hisat2_index}'
     hisat2_index_download_script_path = f"{module_path}/alignment/hisat2_download_index.sh"
-    subprocess.run(["bash", hisat2_index_download_script_path, use_singularity, bind_path, hisat2_index_root, assembly_name])
+    subprocess.check_call(["bash", hisat2_index_download_script_path, use_singularity, bind_path, hisat2_index_root, assembly_name])
 
 @log_runtime
 def merge_bams(param_tuple):
@@ -120,7 +120,7 @@ def merge_bams(param_tuple):
 
     merge_script_path = f"{module_path}/bam/merge_bams.sh"
     inputs = [f"{hisat2_path}/{rep}/hisat2.bam" for rep in fastq_files.keys()]
-    subprocess.run(["bash", merge_script_path, use_singularity, bind_path,
+    subprocess.check_call(["bash", merge_script_path, use_singularity, bind_path,
                     f"{merged_bam_path}/merged.bam", *inputs])
 
 @log_runtime
@@ -132,7 +132,7 @@ def subsample_bam(param_tuple):
 
     subsample_script_path = f"{module_path}/bam/subsample.sh"
     subsample_reads = "40000000"
-    subprocess.run(["bash", subsample_script_path, use_singularity, bind_path,
+    subprocess.check_call(["bash", subsample_script_path, use_singularity, bind_path,
                     "2023", subsample_reads,
                     f"{merged_bam_path}/merged.bam",
                     f"{subsampled_bam_path}/subsampled.bam"])
@@ -152,7 +152,7 @@ def run_genrich(param_tuple):
     assembly = config['resource_config']['assembly_name']
 
     os.makedirs(os.path.dirname(blacklist_path), exist_ok=True)
-    subprocess.run(["bash", genrich_script_path, use_singularity, bind_path,
+    subprocess.check_call(["bash", genrich_script_path, use_singularity, bind_path,
                     f"{subsampled_bam_path}/subsampled.bam", blacklist_path, assembly,
                     f"{genrich_path}/genrich.bedgraph"])
 
@@ -165,7 +165,7 @@ def run_coverage_to_zarr(param_tuple):
 
     coverage_script_path = f"{module_path}/io/coverage_to_zarr.sh"
     os.makedirs(f"{zarr_path}", exist_ok=True)
-    subprocess.run(["bash", coverage_script_path, use_singularity, bind_path,
+    subprocess.check_call(["bash", coverage_script_path, use_singularity, bind_path,
                     f"{genrich_path}/genrich.bedgraph",
                     f"{zarr_path}/genrich.zarr"])
 
@@ -188,10 +188,10 @@ def run_normalization(param_tuple):
     if not os.path.exists(atac_peaks_path):
         print('ATAC peak file does not exist, downloading...')
         peak_download_script_path = f"{module_path}/post_processing/normalization/download_atac_seq_peaks.sh"
-        subprocess.run(["bash", peak_download_script_path, use_singularity, bind_path,
+        subprocess.check_call(["bash", peak_download_script_path, use_singularity, bind_path,
                     atac_peaks_path, atac_non_peaks_path])
 
-    subprocess.run(["bash", normalization_script_path, use_singularity, bind_path,
+    subprocess.check_call(["bash", normalization_script_path, use_singularity, bind_path,
                     atac_peaks_path, atac_non_peaks_path,
                     f"{zarr_path}/genrich.zarr",
                     f"{normalized_path}/genrich_normalized.zarr"])
@@ -205,7 +205,7 @@ def run_zarr_to_bigwig(param_tuple):
 
     zarr_to_bigwig_script_path = f"{module_path}/io/zarr_to_bigwig.sh"  
 
-    subprocess.run(["bash", zarr_to_bigwig_script_path, use_singularity, bind_path,
+    subprocess.check_call(["bash", zarr_to_bigwig_script_path, use_singularity, bind_path,
                     f"{normalized_path}/genrich_normalized.zarr",
                     f"{bigwig_path}/genrich_normalized.bw"])
 
