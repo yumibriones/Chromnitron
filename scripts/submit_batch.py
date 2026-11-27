@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Submit Chrom2Vec and/or Chromnitron inference as slurm jobs, one job per sample.
+"""Submit Chrom2Vec and/or Chromnitron inference as slurm jobs.
 
   --mode chrom2vec     FASTQ -> normalized ATAC zarr/bigwig   (samplesheet_chrom2vec.csv)
   --mode chromnitron   ATAC zarr -> predicted CAP binding     (samplesheet_chromnitron.csv)
@@ -9,7 +9,8 @@ Samplesheets
   chrom2vec    : sample,fastq_1,fastq_2,replicate   (rows sharing a sample are replicates, merged)
   chromnitron  : sample,atac_path,caps,locus_bed
                    atac_path  blank -> <output_dir>/chrom2vec/<sample>/s8_normalized/genrich_normalized.zarr
-                   caps       ';'-separated, blank -> CTCF
+                   caps       ';'-separated; one Slurm job is submitted per sample/CAP pair,
+                              blank -> CTCF
                    locus_bed  blank -> inference_config.input.default_locus_bed
 
 Per-task configs are rendered into <output_dir>/_batch/<run_name>/ and the existing
@@ -96,16 +97,22 @@ def parse_chrom2vec_sheet(path):
 
 
 def parse_chromnitron_sheet(path, default_locus):
-    """-> list of {'sample', 'atac_path' or None, 'caps', 'locus_bed'}"""
-    out, seen = [], set()
+    """-> list of {'sample', 'atac_path' or None, 'caps', 'locus_bed'}.
+
+    Samples may occur on multiple rows to submit different CAPs independently.
+    A sample/CAP pair may occur only once, since both jobs would write the same output.
+    """
+    out, seen_pairs = [], set()
     for row in read_sheet(path, ["sample"]):
         where = "%s line %d" % (path, row["_line"])
         sample = row["sample"]
         check_sample(sample, where)
-        if sample in seen:
-            raise SheetError("%s: duplicate sample %s (put all CAPs in one row, ';'-separated)" % (where, sample))
-        seen.add(sample)
         caps = [c.strip() for c in row.get("caps", "").split(";") if c.strip()] or list(DEFAULT_CAPS)
+        for cap in caps:
+            pair = (sample, cap)
+            if pair in seen_pairs:
+                raise SheetError("%s: duplicate CAP %s for sample %s" % (where, cap, sample))
+            seen_pairs.add(pair)
         locus = resolve(row["locus_bed"]) if row.get("locus_bed") else default_locus
         if not os.path.isfile(locus):
             raise SheetError("%s: locus bed not found: %s" % (where, locus))
@@ -270,33 +277,35 @@ def run(args, cfg):
             if extra:
                 print("note: no inference rows for %s (chrom2vec only)" % ", ".join(extra))
 
-    # ---- chromnitron
+    # ---- chromnitron: one job per sample/CAP pair
     for r in inf_rows:
         s = r["sample"]
-        in_dir = os.path.join(batch_dir, "inputs", s)
-        os.makedirs(in_dir, exist_ok=True)
-        with open(os.path.join(in_dir, "celltype.txt"), "w") as f:
-            f.write(s + "\n")
-        with open(os.path.join(in_dir, "cap.txt"), "w") as f:
-            f.write("\n".join(r["caps"]) + "\n")
-        with open(r["locus_bed"]) as src, open(os.path.join(in_dir, "locus.bed"), "w") as dst:
-            dst.write(src.read())
+        for cap in r["caps"]:
+            task_name = "%s_%s" % (s, cap)
+            in_dir = os.path.join(batch_dir, "inputs", task_name)
+            os.makedirs(in_dir, exist_ok=True)
+            with open(os.path.join(in_dir, "celltype.txt"), "w") as f:
+                f.write(s + "\n")
+            with open(os.path.join(in_dir, "cap.txt"), "w") as f:
+                f.write(cap + "\n")
+            with open(r["locus_bed"]) as src, open(os.path.join(in_dir, "locus.bed"), "w") as dst:
+                dst.write(src.read())
 
-        task_cfg = {k: copy.deepcopy(cfg[k]) for k in ("model_resource", "input_resource", "inference_config")}
-        ic = task_cfg["inference_config"]
-        ic["input"].pop("default_locus_bed", None)
-        ic["input"].update({"root": in_dir, "locus_list_path": "locus.bed",
-                            "celltype_list_path": "celltype.txt", "cap_list_path": "cap.txt"})
-        ic["output"]["path"] = infer_out
-        res = task_cfg["input_resource"]
-        res["root"] = resolve(res["root"])
-        task_cfg["model_resource"]["root"] = resolve(task_cfg["model_resource"]["root"])
-        path = write_yaml(os.path.join(batch_dir, "configs", "chromnitron_%s.yaml" % s), task_cfg)
+            task_cfg = {k: copy.deepcopy(cfg[k]) for k in ("model_resource", "input_resource", "inference_config")}
+            ic = task_cfg["inference_config"]
+            ic["input"].pop("default_locus_bed", None)
+            ic["input"].update({"root": in_dir, "locus_list_path": "locus.bed",
+                                "celltype_list_path": "celltype.txt", "cap_list_path": "cap.txt"})
+            ic["output"]["path"] = infer_out
+            res = task_cfg["input_resource"]
+            res["root"] = resolve(res["root"])
+            task_cfg["model_resource"]["root"] = resolve(task_cfg["model_resource"]["root"])
+            path = write_yaml(os.path.join(batch_dir, "configs", "chromnitron_%s.yaml" % task_name), task_cfg)
 
-        link = os.path.join(res["root"], res["atac"], s + ".zarr")
-        dep = ([c2v_jobs[s]] if s in c2v_jobs else []) + list(args.dependency)
-        sub.submit("infer_" + s, INFER_SBATCH, [path, r["atac_path"], link], sbatch_opts(slurm.get("chromnitron")),
-                   deps=dep)
+            link = os.path.join(res["root"], res["atac"], s + ".zarr")
+            dep = ([c2v_jobs[s]] if s in c2v_jobs else []) + list(args.dependency)
+            sub.submit("infer_" + task_name, INFER_SBATCH, [path, r["atac_path"], link],
+                       sbatch_opts(slurm.get("chromnitron")), deps=dep)
 
     print("configs and logs: %s" % batch_dir)
 

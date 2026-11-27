@@ -10,7 +10,7 @@
 #SBATCH -c8
 #SBATCH -p a100_short,a100_long,gpu4_short,gpu4_medium,gpu4_long,gpu8_short,gpu8_medium,gpu8_long,gl40s_long,gl40s_short
 #SBATCH --gres=gpu:1
-#SBATCH --mem=20gb
+#SBATCH --mem=100gb
 #SBATCH --time=12:00:00
 #SBATCH --output=logs/%x_%j.out
 #SBATCH --error=logs/%x_%j.err
